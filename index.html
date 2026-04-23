@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Chess Game</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chess.js for game logic -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --board-light: #ebecd0;
+            --board-dark: #779556;
+            --highlight: rgba(255, 255, 0, 0.5);
+            --last-move: rgba(155, 199, 0, 0.41);
+        }
+
+        .chess-board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            aspect-ratio: 1 / 1;
+            width: 100%;
+            max-width: 600px;
+            border: 4px solid #333;
+            user-select: none;
+        }
+
+        .square {
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+        }
+
+        .square.light { background-color: var(--board-light); }
+        .square.dark { background-color: var(--board-dark); }
+
+        .square.selected { background-color: var(--highlight) !important; }
+        .square.last-move { background-color: var(--last-move) !important; }
+
+        .piece {
+            width: 90%;
+            height: 90%;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            z-index: 10;
+        }
+
+        .possible-move::after {
+            content: '';
+            width: 25%;
+            height: 25%;
+            background: rgba(0, 0, 0, 0.1);
+            border-radius: 50%;
+            position: absolute;
+        }
+
+        .capture-move::after {
+            content: '';
+            width: 90%;
+            height: 90%;
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            border-radius: 50%;
+            position: absolute;
+        }
+
+        /* Piece images (Wikimedia Commons) */
+        .wp { background-image: url('https://upload.wikimedia.org/wikipedia/commons/4/45/Chess_plt45.svg'); }
+        .wr { background-image: url('https://upload.wikimedia.org/wikipedia/commons/7/72/Chess_rlt45.svg'); }
+        .wn { background-image: url('https://upload.wikimedia.org/wikipedia/commons/7/70/Chess_nlt45.svg'); }
+        .wb { background-image: url('https://upload.wikimedia.org/wikipedia/commons/b/b1/Chess_blt45.svg'); }
+        .wq { background-image: url('https://upload.wikimedia.org/wikipedia/commons/1/15/Chess_qlt45.svg'); }
+        .wk { background-image: url('https://upload.wikimedia.org/wikipedia/commons/4/42/Chess_klt45.svg'); }
+        .bp { background-image: url('https://upload.wikimedia.org/wikipedia/commons/c/c7/Chess_pdt45.svg'); }
+        .br { background-image: url('https://upload.wikimedia.org/wikipedia/commons/f/ff/Chess_rdt45.svg'); }
+        .bn { background-image: url('https://upload.wikimedia.org/wikipedia/commons/e/ef/Chess_ndt45.svg'); }
+        .bb { background-image: url('https://upload.wikimedia.org/wikipedia/commons/9/98/Chess_bdt45.svg'); }
+        .bq { background-image: url('https://upload.wikimedia.org/wikipedia/commons/4/47/Chess_qdt45.svg'); }
+        .bk { background-image: url('https://upload.wikimedia.org/wikipedia/commons/f/f0/Chess_kdt45.svg'); }
+
+        #status-msg { transition: all 0.3s ease; }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen flex flex-col items-center p-4">
+
+    <div class="max-w-4xl w-full flex flex-col md:flex-row gap-8 items-start justify-center">
+        <!-- Game Area -->
+        <div class="flex-1 flex flex-col items-center">
+            <h1 class="text-3xl font-bold mb-4 text-slate-800">AI 체스 대결</h1>
+            
+            <div id="board" class="chess-board shadow-2xl mb-6"></div>
+
+            <div class="flex gap-4 mb-4">
+                <button id="reset-btn" class="px-6 py-2 bg-slate-800 text-white rounded-lg hover:bg-slate-700 transition">새 게임</button>
+                <button id="undo-btn" class="px-6 py-2 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition">한 수 무르기</button>
+            </div>
+
+            <div id="status-container" class="w-full p-4 bg-white rounded-xl shadow-md text-center">
+                <p id="status-msg" class="text-lg font-semibold text-slate-700 font-mono italic">당신의 차례입니다 (백색)</p>
+            </div>
+        </div>
+
+        <!-- Sidebar / Stats -->
+        <div class="w-full md:w-64 flex flex-col gap-4">
+            <div class="bg-white p-4 rounded-xl shadow-md">
+                <h2 class="font-bold text-slate-800 mb-2 border-b pb-1">AI 난이도</h2>
+                <select id="difficulty" class="w-full p-2 border rounded mt-1 outline-none">
+                    <option value="1">초보 (Random)</option>
+                    <option value="2" selected>중급 (Easy AI)</option>
+                    <option value="3">고급 (Minimax)</option>
+                </select>
+            </div>
+
+            <div class="bg-white p-4 rounded-xl shadow-md flex-1 overflow-y-auto max-h-[300px]">
+                <h2 class="font-bold text-slate-800 mb-2 border-b pb-1">이동 기록</h2>
+                <div id="move-history" class="text-sm font-mono text-slate-600 space-y-1">
+                    <!-- History here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Game Over -->
+    <div id="gameover-modal" class="fixed inset-0 bg-black/50 hidden flex items-center justify-center z-50 p-4">
+        <div class="bg-white p-8 rounded-2xl max-w-sm w-full text-center shadow-2xl">
+            <h2 id="modal-title" class="text-2xl font-bold mb-2">게임 종료</h2>
+            <p id="modal-msg" class="text-slate-600 mb-6">게임이 끝났습니다.</p>
+            <button id="modal-close" class="w-full py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 transition">확인</button>
+        </div>
+    </div>
+
+    <script>
+        const game = new Chess();
+        const boardEl = document.getElementById('board');
+        const statusMsg = document.getElementById('status-msg');
+        const moveHistoryEl = document.getElementById('move-history');
+        const difficultySelect = document.getElementById('difficulty');
+        
+        let selectedSquare = null;
+        let possibleMoves = [];
+
+        // UI Pieces Mapping
+        const pieceMap = {
+            'p': 'p', 'r': 'r', 'n': 'n', 'b': 'b', 'q': 'q', 'k': 'k'
+        };
+
+        // --- AI Logic ---
+
+        // Piece Values for evaluation
+        const weights = { p: 10, n: 30, b: 30, r: 50, q: 90, k: 900 };
+
+        function evaluateBoard(gameInstance) {
+            let totalEvaluation = 0;
+            const board = gameInstance.board();
+            for (let i = 0; i < 8; i++) {
+                for (let j = 0; j < 8; j++) {
+                    const piece = board[i][j];
+                    if (piece) {
+                        const val = weights[piece.type];
+                        totalEvaluation += (piece.color === 'w' ? -val : val);
+                    }
+                }
+            }
+            return totalEvaluation;
+        }
+
+        function minimax(gameInstance, depth, isMaximizingPlayer) {
+            if (depth === 0 || gameInstance.game_over()) {
+                return -evaluateBoard(gameInstance);
+            }
+
+            const moves = gameInstance.moves();
+            if (isMaximizingPlayer) {
+                let bestEval = -Infinity;
+                for (const move of moves) {
+                    gameInstance.move(move);
+                    bestEval = Math.max(bestEval, minimax(gameInstance, depth - 1, !isMaximizingPlayer));
+                    gameInstance.undo();
+                }
+                return bestEval;
+            } else {
+                let bestEval = Infinity;
+                for (const move of moves) {
+                    gameInstance.move(move);
+                    bestEval = Math.min(bestEval, minimax(gameInstance, depth - 1, !isMaximizingPlayer));
+                    gameInstance.undo();
+                }
+                return bestEval;
+            }
+        }
+
+        function getBestMove() {
+            const difficulty = parseInt(difficultySelect.value);
+            const moves = game.moves();
+            
+            if (moves.length === 0) return null;
+
+            // Level 1: Random
+            if (difficulty === 1) {
+                return moves[Math.floor(Math.random() * moves.length)];
+            }
+
+            // Level 2 & 3: Heuristic & Minimax
+            let bestMove = null;
+            let bestValue = -Infinity;
+            const depth = difficulty === 3 ? 2 : 1; // Depth limited for performance in UI thread
+
+            for (const move of moves) {
+                game.move(move);
+                const boardValue = minimax(game, depth - 1, false);
+                game.undo();
+                if (boardValue > bestValue) {
+                    bestValue = boardValue;
+                    bestMove = move;
+                }
+            }
+            return bestMove;
+        }
+
+        // --- Core Functions ---
+
+        function initBoard() {
+            boardEl.innerHTML = '';
+            for (let i = 0; i < 64; i++) {
+                const square = document.createElement('div');
+                const row = Math.floor(i / 8);
+                const col = i % 8;
+                const isLight = (row + col) % 2 === 0;
+                
+                square.classList.add('square', isLight ? 'light' : 'dark');
+                square.dataset.index = i;
+                square.dataset.pos = String.fromCharCode(97 + col) + (8 - row);
+                
+                square.addEventListener('click', () => onSquareClick(square.dataset.pos));
+                boardEl.appendChild(square);
+            }
+            renderPieces();
+        }
+
+        function renderPieces() {
+            const squares = document.querySelectorAll('.square');
+            const board = game.board();
+            const lastMove = game.history({ verbose: true }).pop();
+
+            squares.forEach((sq, i) => {
+                const row = Math.floor(i / 8);
+                const col = i % 8;
+                const piece = board[row][col];
+                
+                sq.innerHTML = '';
+                sq.classList.remove('selected', 'possible-move', 'capture-move', 'last-move');
+                
+                if (piece) {
+                    const pieceDiv = document.createElement('div');
+                    pieceDiv.classList.add('piece', piece.color + piece.type);
+                    sq.appendChild(pieceDiv);
+                }
+
+                if (selectedSquare === sq.dataset.pos) {
+                    sq.classList.add('selected');
+                }
+
+                // Highlight last move
+                if (lastMove && (sq.dataset.pos === lastMove.from || sq.dataset.pos === lastMove.to)) {
+                    sq.classList.add('last-move');
+                }
+
+                // Highlight possible moves
+                const moveInfo = possibleMoves.find(m => m.to === sq.dataset.pos);
+                if (moveInfo) {
+                    if (moveInfo.captured) {
+                        sq.classList.add('capture-move');
+                    } else {
+                        sq.classList.add('possible-move');
+                    }
+                }
+            });
+
+            updateStatus();
+        }
+
+        function onSquareClick(pos) {
+            if (game.game_over() || game.turn() === 'b') return;
+
+            const move = possibleMoves.find(m => m.to === pos);
+
+            if (move) {
+                makeMove(move);
+                selectedSquare = null;
+                possibleMoves = [];
+                setTimeout(makeAIMove, 500);
+            } else {
+                const piece = game.get(pos);
+                if (piece && piece.color === 'w') {
+                    selectedSquare = pos;
+                    possibleMoves = game.moves({ square: pos, verbose: true });
+                } else {
+                    selectedSquare = null;
+                    possibleMoves = [];
+                }
+            }
+            renderPieces();
+        }
+
+        function makeMove(moveObj) {
+            game.move(moveObj);
+            updateHistory();
+            renderPieces();
+        }
+
+        function makeAIMove() {
+            if (game.game_over()) return;
+            
+            const bestMove = getBestMove();
+            if (bestMove) {
+                game.move(bestMove);
+                updateHistory();
+                renderPieces();
+            }
+        }
+
+        function updateStatus() {
+            if (game.in_checkmate()) {
+                const winner = game.turn() === 'w' ? 'AI (흑)' : '플레이어 (백)';
+                showModal("체크메이트!", `${winner}의 승리입니다!`);
+                statusMsg.innerText = "게임 종료 - 체크메이트";
+            } else if (game.in_draw()) {
+                showModal("무승부", "게임이 비겼습니다.");
+                statusMsg.innerText = "게임 종료 - 무승부";
+            } else {
+                statusMsg.innerText = game.turn() === 'w' ? "당신의 차례입니다 (백색)" : "AI가 생각 중...";
+                if (game.in_check()) {
+                    statusMsg.innerText += " - 체크!";
+                    statusMsg.classList.add('text-red-600');
+                } else {
+                    statusMsg.classList.remove('text-red-600');
+                }
+            }
+        }
+
+        function updateHistory() {
+            const history = game.history();
+            moveHistoryEl.innerHTML = '';
+            for (let i = 0; i < history.length; i += 2) {
+                const turnDiv = document.createElement('div');
+                turnDiv.innerHTML = `<span class="text-slate-400 mr-2">${Math.floor(i/2) + 1}.</span> 
+                                     <span class="font-bold mr-4">${history[i]}</span> 
+                                     <span>${history[i+1] || ''}</span>`;
+                moveHistoryEl.appendChild(turnDiv);
+            }
+            moveHistoryEl.scrollTop = moveHistoryEl.scrollHeight;
+        }
+
+        function showModal(title, msg) {
+            document.getElementById('modal-title').innerText = title;
+            document.getElementById('modal-msg').innerText = msg;
+            document.getElementById('gameover-modal').classList.remove('hidden');
+        }
+
+        // --- Listeners ---
+
+        document.getElementById('reset-btn').addEventListener('click', () => {
+            game.reset();
+            selectedSquare = null;
+            possibleMoves = [];
+            moveHistoryEl.innerHTML = '';
+            renderPieces();
+        });
+
+        document.getElementById('undo-btn').addEventListener('click', () => {
+            game.undo(); // Undo AI move
+            game.undo(); // Undo Player move
+            selectedSquare = null;
+            possibleMoves = [];
+            updateHistory();
+            renderPieces();
+        });
+
+        document.getElementById('modal-close').addEventListener('click', () => {
+            document.getElementById('gameover-modal').classList.add('hidden');
+        });
+
+        // Initialize
+        window.onload = initBoard;
+
+    </script>
+</body>
+</html>
